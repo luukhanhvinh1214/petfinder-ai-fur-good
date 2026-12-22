@@ -22,7 +22,8 @@ CLAUDE.md
 STRATEGY.md
 SUMMARY.md
 research/
-tools/
+tools/*
+!tools/export_dinov2_onnx.py
 
 # Python & Jupyter
 .venv/

@@ -219,7 +219,7 @@ export function cosineTexts(a, b, voc) {
 export function listingFeatures(f) {
   return {
     log_Age: Math.log1p(f.Age), log_Quantity: Math.log1p(f.Quantity), log_Fee: Math.log1p(f.Fee),
-    VideoAmt: f.VideoAmt, PhotoAmt: f.PhotoAmt, has_name: f.Name && String(f.Name).trim() ? 1 : 0,
+    VideoAmt: f.VideoAmt, PhotoAmt: f.PhotoAmt, no_photo: f.PhotoAmt > 0 ? 0 : 1, has_name: f.Name && String(f.Name).trim() ? 1 : 0,
     log_desc_words: Math.log1p(wordCount(f.Description)),
   };
 }

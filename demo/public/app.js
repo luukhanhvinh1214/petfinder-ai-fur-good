@@ -21,10 +21,10 @@ const SPONSOR = "Demo Sponsor (fictional)", CLINIC = "partner clinic (simulated)
 const SPECIES = { 1: "Dog", 2: "Cat" }, SEX = { 1: "Male", 2: "Female", 3: "Group" };
 const YN = { 1: "Yes", 2: "No", 3: "Not sure" }, HEALTH = { 1: "Healthy", 2: "Minor injury", 3: "Serious injury" };
 
-let core, dup, S = loadState(), prefill = null, api = null; // api = { sitekey } when the Worker answers; null = static-only demo
+let core, dup, S = loadState(), prefill = null, api = null, PICKS = new Set(); // PICKS = appeals the Sponsor Pro pool doubles now // api = { sitekey } when the Worker answers; null = static-only demo
 
 function loadState() { try { return JSON.parse(localStorage.getItem(KEY)) || freshState(); } catch { return freshState(); } }
-function freshState() { return { ledger: [], funds: {}, pool: POOL0, mine: [], seeded: false }; }
+function freshState() { return { ledger: [], funds: {}, pool: POOL0, mine: [], seeded: false, pro: null }; }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* storage full: demo keeps working in memory */ } }
 
 // ---------- data ----------
@@ -108,7 +108,7 @@ function allocate(a, firstKey, amount) {
 
 function quote(a, gift, tipPct, serverMatch) {
   const tip = Math.round(gift * tipPct) / 100, fee = core.policy.fees.card_pct * (gift + tip) + core.policy.fees.card_fixed;
-  const match = serverMatch ?? (a.badge && a.status !== "held" ? Math.min(gift, S.pool) : 0);
+  const mf = matchFor(a), match = serverMatch ?? (mf ? Math.min(gift, mf.left) : 0);
   return { gift, tip, fee, net: gift - fee, match, toCare: gift - fee + match, charged: gift + tip };
 }
 
@@ -123,6 +123,29 @@ function seedEarlierGifts() {
   });
 }
 
+// ---------- Sponsor Pro: a paid option for businesses (simulated payment) ----------
+const segName = (g) => `${g.type === 1 ? "dogs" : "cats"} in ${core.state.get(g.state) || g.state}`;
+const proSeg = () => S.pro && core.policy.premium.segments.find((g) => g.type === S.pro.type && g.state === S.pro.state);
+function proPicks() { // notebook 03 section 12: rank the segment's open appeals with a photo, top share, at most 3 per rescuer
+  if (!S.pro) return new Set();
+  const B = core.policy.badge, out = new Set(), cnt = {};
+  const pool = allAppeals().filter((a) => a.items.length && a.photo && Number(a.Type) === S.pro.type && Number(a.State) === S.pro.state).sort((x, y) => y.p - x.p);
+  const n = Math.max(1, Math.round(B.share_of_appeals * pool.length));
+  for (const a of pool) {
+    if (out.size >= n) break;
+    const r = a.rescuer || "you";
+    if ((cnt[r] || 0) < B.cap_per_rescuer) { out.add(a.id); cnt[r] = (cnt[r] || 0) + 1; }
+  }
+  return out;
+}
+function matchFor(a) { // a Sponsor Pro pays first for the pets it targets; otherwise the free national pool, if the pet has its badge
+  if (a.status === "held") return null;
+  if (S.pro && S.pro.pool > 0 && PICKS.has(a.id)) return { by: S.pro.name, left: S.pro.pool, pro: true };
+  if (a.badge && S.pool > 0) return { by: SPONSOR, left: S.pool, pro: false };
+  return null;
+}
+const tagOf = (a) => PICKS.has(a.id) ? `<span class="tag pro">Doubled by ${esc(S.pro.name)}</span>` : a.badge ? '<span class="tag badge">Gifts doubled</span>' : "";
+
 // ---------- views ----------
 const allAppeals = () => [...S.mine.filter((m) => m.status === "open"), ...core.seed];
 const findAppeal = (id) => core.seed.find((a) => a.id === id) || S.mine.find((a) => a.id === id);
@@ -130,7 +153,7 @@ const findAppeal = (id) => core.seed.find((a) => a.id === id) || S.mine.find((a)
 function card(a) {
   const r = raised(a), t = total(a);
   return `<article class="card"><a class="cover" href="#/appeal/${esc(a.id)}"><img src="${esc(a.photo || "")}" alt="Photo of ${esc(a.Name || "this pet")}" loading="lazy" onerror="this.removeAttribute('src')"></a>
-  <div class="body"><div class="row"><b class="name">${esc(a.Name || "Unnamed")}</b>${a.badge ? '<span class="tag badge">Gifts doubled</span>' : ""}${a.mine ? '<span class="tag yours">Yours</span>' : ""}</div>
+  <div class="body"><div class="row"><b class="name">${esc(a.Name || "Unnamed")}</b>${tagOf(a)}${a.mine ? '<span class="tag yours">Yours</span>' : ""}</div>
   <div class="small muted">${SPECIES[a.Type]}, ${a.Age} months · ${esc(core.state.get(a.State) || "")}</div>
   <div class="chips">${a.items.map((i) => `<span>${esc(i.label)}</span>`).join("")}</div>
   <div class="foot"><div class="bar" title="${rm(r)} of ${rm(t)}"><span style="width:${t ? Math.min(100, (100 * r) / t) : 0}%"></span></div>
@@ -143,8 +166,8 @@ const needsFunds = (a) => raised(a) < total(a);
 function filtered() {
   const q = F.q.trim().toLowerCase();
   const list = allAppeals().filter((a) => a.items.length && (!q || (a.Name || "").toLowerCase().includes(q)) && (!F.type || String(a.Type) === F.type)
-    && (!F.state || String(a.State) === F.state) && (!F.badge || a.badge) && (!F.status || (F.status === "open") === needsFunds(a)));
-  const hot = (a) => a.badge && needsFunds(a);
+    && (!F.state || String(a.State) === F.state) && (!F.badge || a.badge || PICKS.has(a.id)) && (!F.status || (F.status === "open") === needsFunds(a)));
+  const hot = (a) => (a.badge || PICKS.has(a.id)) && needsFunds(a);
   return [...list.filter(hot), ...list.filter((a) => !hot(a))];
 }
 const gridHtml = () => { const l = filtered(); return l.length ? l.map(card).join("") : '<p class="muted empty">No appeal matches these filters. Try a different name or clear the filters.</p>'; };
@@ -159,7 +182,7 @@ function viewAppeals() {
     <h1>Fund the vet care a rescued pet is waiting for</h1>
     <p>Pick an appeal and give to one specific item: a vaccine, a neuter, a vet check. Each price comes from published SPCA and clinic rates, and the money is paid to the clinic against its invoice. ${SPONSOR} doubles gifts for the pets the waiting-time model expects to wait longest.</p>
     <div class="stats"><div><b>${all.length}</b>open appeals</div><div><b>${rm(all.reduce((t, a) => t + raised(a), 0))}</b>raised so far</div><div><b>${rm(S.pool)}</b>of ${rm(POOL0)} sponsor match left</div></div>
-    <div class="cta"><a class="btn" href="#/new">I am a rescuer: start an appeal</a><a class="btn ghost" href="#/about">How it works</a></div>
+    <div class="cta"><a class="btn" href="#/new">I am a rescuer: start an appeal</a><a class="btn ghost" href="#/sponsor">For businesses: Sponsor Pro</a><a class="btn ghost" href="#/about">How it works</a></div>
   </section>
   ${held.length ? `<p class="notice">${held.length} of your appeals ${held.length > 1 ? "are" : "is"} held for review. <a href="#/new">See your appeals</a>.</p>` : ""}
   <div class="toolbar">
@@ -195,10 +218,10 @@ function viewAppeal(id) {
   }).join("");
   const rank = core.policy.badge;
   return `<p><a href="#/appeals">← All appeals</a></p><div class="split"><div><img class="photo" src="${esc(a.photo || "")}" alt="Photo of ${esc(a.Name || "this pet")}" onerror="this.removeAttribute('src')"></div>
-  <div><h1>${esc(a.Name || "Unnamed")} ${a.badge ? '<span class="tag badge">Gifts doubled</span>' : ""}</h1>
+  <div><h1>${esc(a.Name || "Unnamed")} ${tagOf(a)}</h1>
   <div class="muted">${SPECIES[a.Type]} · ${SEX[a.Gender]} · ${a.Age} months · ${esc(core.breed.get(a.Breed1) || "")} · ${esc(core.state.get(a.State) || "")} · Listed by ${esc(a.rescuer || "you")}</div>
   ${st}<h2>What ${esc(a.Name || "this pet")} needs</h2><ul class="items">${items || "<li>Nothing to fund.</li>"}</ul>
-  <p class="small muted">${a.badge ? `Gifts are doubled because the waiting-time model gives ${esc(a.Name || "this pet")} a ${pc(a.p)} chance of still waiting after 100 days, in the top ${pc(rank.share_of_appeals)} of open appeals, where the sponsor's money goes first.` : `Waiting-time estimate: ${pc(a.p)} chance of still waiting after 100 days. The sponsor's match goes to the top ${pc(rank.share_of_appeals)} of open appeals, at most ${rank.cap_per_rescuer} per rescuer.`}</p>
+  <p class="small muted">${PICKS.has(a.id) ? `Gifts are doubled by ${esc(S.pro.name)}, a Sponsor Pro that funds ${segName(S.pro)}: the waiting-time model gives ${esc(a.Name || "this pet")} a ${pc(a.p)} chance of still waiting after 100 days, in the top ${pc(rank.share_of_appeals)} of that segment's open appeals with a photo.` : a.badge ? `Gifts are doubled because the waiting-time model gives ${esc(a.Name || "this pet")} a ${pc(a.p)} chance of still waiting after 100 days, in the top ${pc(rank.share_of_appeals)} of open appeals with a photo, where the sponsor's money goes first.` : `Waiting-time estimate: ${pc(a.p)} chance of still waiting after 100 days. The sponsor's match goes to the top ${pc(rank.share_of_appeals)} of open appeals with a photo, at most ${rank.cap_per_rescuer} per rescuer.`}</p>
   <h2>About</h2><p style="white-space:pre-line">${esc(a.Description || "No description.")}</p>
   ${a.mine ? "" : `<h2>Test the copy check</h2><p class="small muted">Re-post this pet as a different rescuer would: the photo is cropped, mirrored and brightened, the name changed. The check should hold it.</p><button class="ghost" id="copy">Try to re-post this pet</button>`}
   </div></div>`;
@@ -234,11 +257,11 @@ async function makeCopy(a) {
 }
 
 function openCheckout(a, it) {
-  const d = $("#checkout"), R = it.price - funded(a, it), m = a.badge && S.pool > 0;
+  const d = $("#checkout"), R = it.price - funded(a, it), mf = matchFor(a), m = !!mf;
   const suggest = Math.max(core.policy.fees.min_gift, Math.ceil((R + core.policy.fees.card_fixed) / ((1 - core.policy.fees.card_pct) + (m ? 1 : 0))));
   d.innerHTML = `<form method="dialog" class="in"><div class="sim">TEST GIFT · NO CARD, NO MONEY MOVES</div>
     <h2 style="margin:0">${esc(it.label)} for ${esc(a.Name || "this pet")}</h2>
-    <div class="small muted">${rm(R)} still needed${m ? `; ${SPONSOR} doubles your gift (pool ${rm(S.pool)} left)` : ""}.</div>
+    <div class="small muted">${rm(R)} still needed${m ? `; ${esc(mf.by)} doubles your gift (pool ${rm(mf.left)} left)` : ""}.</div>
     <label>Your gift (RM) <input name="gift" type="number" min="${core.policy.fees.min_gift}" max="5000" step="1" value="${suggest}" required></label>
     <label>Optional tip to PetFinder.my <select name="tip"><option value="0" selected>0%</option><option value="5">5%</option><option value="10">10%</option></select></label>
     <label style="flex-direction:row;align-items:center;font-weight:400"><input type="checkbox" name="monthly"> Repeat monthly (records a simulated pledge)</label>
@@ -268,12 +291,15 @@ function openCheckout(a, it) {
   };
   d.onclose = () => {
     if (d.returnValue !== "pay") return;
-    const q = quote(a, Number(f.gift.value), Number(f.tip.value), server?.match);
-    if (server?.match_denied) log({ kind: "match", pet: a.id, name: a.Name, item: it.label, amount: 0, note: `${SPONSOR}: this connection's daily match allowance is used up` });
+    const q = quote(a, Number(f.gift.value), Number(f.tip.value), server?.match), mf = matchFor(a);
+    if (server?.match_denied) log({ kind: "match", pet: a.id, name: a.Name, item: it.label, amount: 0, note: `${mf?.by || SPONSOR}: this connection's daily match allowance is used up` });
     log({ kind: "gift", pet: a.id, name: a.Name, item: it.label, amount: q.gift, note: "Your gift (test)" });
     log({ kind: "fee", pet: a.id, name: a.Name, amount: -q.fee, note: "Card fee 3% + RM1 (Stripe Malaysia list price)" });
     if (q.tip) log({ kind: "tip", pet: a.id, name: a.Name, amount: q.tip, note: "Optional tip to PetFinder.my" });
-    if (q.match) { S.pool -= q.match; log({ kind: "match", pet: a.id, name: a.Name, item: it.label, amount: q.match, note: `${SPONSOR}: gift doubled` }); }
+    if (q.match && mf) {
+      if (mf.pro) S.pro.pool -= q.match; else S.pool -= q.match;
+      log({ kind: "match", pet: a.id, name: a.Name, item: it.label, amount: q.match, note: `${mf.by}: gift doubled`, ...(mf.pro ? { pro: true } : {}) });
+    }
     if (f.monthly.checked) log({ kind: "pledge", pet: a.id, name: a.Name, amount: 0, note: `Monthly pledge of ${rm(q.gift)} recorded (simulated)` });
     allocate(a, it.key, q.toCare);
     save(); route();
@@ -283,13 +309,13 @@ function openCheckout(a, it) {
 
 function viewLedger() {
   const sum = (k) => S.ledger.filter((e) => e.kind === k).reduce((s, e) => s + e.amount, 0);
-  const gifts = sum("gift"), fees = -sum("fee"), tips = sum("tip"), match = sum("match"), paid = -sum("payout");
+  const gifts = sum("gift"), fees = -sum("fee"), tips = sum("tip") + sum("premium"), match = sum("match"), paid = -sum("payout");
   const held = gifts - fees + match - paid;
   const rows = [...S.ledger].reverse().slice(0, 300).map((e) => `<tr><td class="small muted">${new Date(e.t).toLocaleString("en-MY", { dateStyle: "medium", timeStyle: "short" })}</td><td>${esc(cap(e.kind))}</td>
     <td>${esc(e.name || "")}${e.item ? ` · ${esc(e.item)}` : ""}</td><td class="num">${e.amount ? rm(e.amount) : ""}</td><td class="small">${esc(e.note || "")}</td></tr>`).join("");
   return `<h1>Ledger</h1><p class="muted">Every gift, fee, match and clinic payout in this browser's sandbox. PetFinder.my holds donor money and pays clinics against invoices; rescuers never handle cash. All entries are simulated.</p>
   <div class="kpis"><div class="kpi">Donor gifts<b>${rm(gifts)}</b></div><div class="kpi">Card fees<b>${rm(fees)}</b></div><div class="kpi">Sponsor match used<b>${rm(match)}</b></div>
-  <div class="kpi">Paid to clinics<b>${rm(paid)}</b></div><div class="kpi">Held for pet care<b>${rm(held)}</b></div><div class="kpi">Tips to PetFinder.my<b>${rm(tips)}</b></div></div>
+  <div class="kpi">Paid to clinics<b>${rm(paid)}</b></div><div class="kpi">Held for pet care<b>${rm(held)}</b></div><div class="kpi">To PetFinder.my (tips, Sponsor Pro fees)<b>${rm(tips)}</b></div></div>
   <table><thead><tr><th>When</th><th>Entry</th><th>Pet · item</th><th class="num">Amount</th><th>Note</th></tr></thead><tbody>${rows || '<tr><td colspan="5">No entries yet.</td></tr>'}</tbody></table>
   <p><button class="ghost" id="reset">Reset the demo data in this browser</button></p>`;
 }
@@ -424,7 +450,7 @@ async function submit(fm) {
       checks.push({ cls: r.held ? "held" : "ok", h: r.held ? (r.ownMatch ? "Photo: You already have an appeal for this pet" : "Photo: Matches another rescuer's pet, held for review") : "Photo: No copy found",
         b: `Closest listing: ${esc(other.name)}. Photo-model similarity ${r.cos.toFixed(3)}, fingerprint (pHash) distance ${r.d} of 64. Only ${(100 * (1 - r.score)).toFixed(1)}% of honest listings come this close to another rescuer's photo; the hold line is the closest 1%.${r.held && !r.viaPhash ? " The fingerprint alone would not have caught this one." : ""}`,
         cmp: r.held ? [img.thumb, other.photo] : null });
-    } else if (!checks.length) checks.push({ cls: "info", h: "Photo: None attached", b: "Without a photo only the description is checked, and the waiting-time model uses the form alone." });
+    } else if (!checks.length) checks.push({ cls: "info", h: "Photo: None attached", b: "Without a photo only the description is checked, the waiting-time model uses the form alone, and the appeal cannot get the sponsor's match." });
     st.textContent = "Comparing the description…"; await tick();
     const t = textCheck(f.Description);
     checks.push(t.skipped ? { cls: "info", h: "Description: Too short to compare", b: `${t.words} words; descriptions of 10 words or more are compared with other rescuers' listings.` }
@@ -435,10 +461,11 @@ async function submit(fm) {
     const items = ml.appealItems(f), p = ml.scoreLongStay(core.spec, f, emb), B = core.policy.badge;
     const myBadges = S.mine.filter((m) => m.badge && m.status === "open").length;
     const held = checks.some((c) => c.cls === "held");
-    const badge = items.length > 0 && p >= B.threshold && myBadges < B.cap_per_rescuer;
+    const photoOk = !!emb || !B.photo_required; // the match needs a photo the copy check could run on
+    const badge = items.length > 0 && photoOk && p >= B.threshold && myBadges < B.cap_per_rescuer;
     checks.push(items.length ? { cls: "ok", h: `Appeal: ${items.length} item${items.length > 1 ? "s" : ""}, ${rm(items.reduce((s, i) => s + i.price, 0))}`, b: items.map((i) => `${esc(i.label)} ${rm(i.price)} (cap ${rm(i.cap)})`).join(" · ") + (f.Quantity > 1 ? ` · priced for ${f.Quantity} pets` : "") }
       : { cls: "info", h: "Appeal: Nothing to fund", b: "The listing records the pet as vaccinated, dewormed, spayed or neutered (or under 4 months) and healthy. There is no vet item to raise money for." });
-    checks.push({ cls: "info", h: `Waiting-time estimate: ${pc(p)} chance of still waiting after 100 days`, b: `${badge ? `In the top ${pc(B.share_of_appeals)} of open appeals: gifts are doubled by the sponsor.` : p >= B.threshold && items.length ? `High enough for the match, but you already have ${B.cap_per_rescuer} matched appeals.` : `The match goes to appeals above ${pc(B.threshold)}.`} The model ranks a pet who waited above one adopted sooner 76% of the time on rescuers it never saw; it is weakest for pets aged 4 to 12 months.` });
+    checks.push({ cls: "info", h: `Waiting-time estimate: ${pc(p)} chance of still waiting after 100 days`, b: `${badge ? `In the top ${pc(B.share_of_appeals)} of open appeals with a photo: gifts are doubled by the sponsor.` : p >= B.threshold && items.length && !photoOk ? "High enough for the match, but the match needs a photo: only appeals with a photo can be checked for copies." : p >= B.threshold && items.length ? `High enough for the match, but you already have ${B.cap_per_rescuer} matched appeals.` : `The match goes to appeals above ${pc(B.threshold)}.`} The model ranks a pet who waited above one adopted sooner 77% of the time on rescuers it never saw; it is weakest for pets aged 4 to 12 months and for listings without a photo.` });
     const gate = items.length ? await guard("appeal", $("#ts"), { held }) : { ok: true };
     if (!gate.ok) checks.push({ cls: "held", h: "Appeal: Not submitted", b: esc(gate.why) });
     else if (items.length) {
@@ -472,8 +499,65 @@ function viewAbout() {
   <p>CareLedger turns a listing into a priced vet-care appeal. Items come from the listing's health fields and are priced from published SPCA Selangor and clinic prices, each with a cap, so nobody types in an amount. Donors pay for an item; PetFinder.my holds the money and pays the clinic against its invoice. Payments, the sponsor, invoices and payouts are simulated in this demo.</p>
   <h2>Two models, both running in this browser</h2>
   <p><b>Copy check.</b> A new appeal is held for a person if its photo or description is closer to another rescuer's listing than 99% of honest listings are. Photo: Meta's DINOv2-small (Apache-2.0), exported to ONNX with 8-bit weights (24 MB), combined with a pHash fingerprint. Description: letter-sequence (character n-gram) TF-IDF, which beat two neural text models when names and numbers change. On 2,000 photos with seven edits each, the combination catches 83% of copies in the notebook, against 38% for the fingerprint alone.</p>
-  <p><b>Waiting-time model.</b> Logistic regression on the listing fields plus 32 numbers summarising the photo. Graded on rescuers it never saw, it ranks a pet who waited over 100 days above one adopted sooner 76% of the time (AUC 0.76; form fields alone 0.73). The sponsor's match goes to the top ${pc(P.badge.share_of_appeals)} of open appeals by this estimate, at most ${P.badge.cap_per_rescuer} per rescuer; in the notebook that reached pets who really waited 59% of the time, against 25% for random picks.</p>
+  <p><b>Waiting-time model.</b> Logistic regression on the listing fields, a yes/no for having no photo, and 32 numbers summarising the photo. Graded on rescuers it never saw, it ranks a pet who waited over 100 days above one adopted sooner 77% of the time (AUC 0.77; the same model without the photo numbers 0.74). The sponsor's match goes to the top ${pc(P.badge.share_of_appeals)} of open appeals with a photo by this estimate, at most ${P.badge.cap_per_rescuer} per rescuer; a photo is required because only a photo can be checked for copies. In the notebook that reached pets who really waited 56% of the time, against 24% for random picks among the same appeals.</p>
+  <p><b>Sponsor Pro.</b> A business can pay to aim its own match pool at one state and species. Inside each offered segment the model's picks reached pets who really waited ${pc(Math.min(...P.premium.segments.map((g) => g.model)))} to ${pc(Math.max(...P.premium.segments.map((g) => g.model)))} of the time in the notebook, against ${pc(Math.min(...P.premium.segments.map((g) => g.random)))} to ${pc(Math.max(...P.premium.segments.map((g) => g.random)))} for random picks among the same pets. Segments with fewer than ${P.premium.min_eligible} eligible pets are not offered. PetFinder.my keeps an assumed ${pc(P.premium.fee_pct)} fee. <a href="#/sponsor">See Sponsor Pro</a>.</p>
   <h2>Limits</h2><p>Copies neither method flags stay unknown. A new photo of the same pet from another angle is usually not caught. The waiting-time model learns correlations from one 2019 snapshot. In this demo the listing index sits in the browser; a live version should keep it on a server so nobody can probe the threshold.</p></div>`;
+}
+
+function viewSponsor() {
+  const P = core.policy.premium, B = core.policy.badge;
+  const row = (g) => `<tr><td>${esc(cap(segName(g)))}</td><td class="num">${g.eligible.toLocaleString("en-MY")}</td><td class="num"><b>${pc(g.model)}</b></td><td class="num">${pc(g.oldest)}</td><td class="num">${pc(g.random)}</td></tr>`;
+  const below = P.segments.filter((g) => g.vs_national + 2 * g.se_national < 0);
+  const evidence = `<table><thead><tr><th>Segment</th><th class="num">Eligible pets in the data</th><th class="num">Model</th><th class="num">Oldest first</th><th class="num">Random</th></tr></thead><tbody>${P.segments.map(row).join("")}</tbody></table>
+    <p class="small muted">Share of match badges that reached pets still waiting after 100 days, on rescuers the model never saw (notebook Part 6, 25 test splits). The free national pool reaches ${pc(P.national_hit)}. ${below.map((g) => `For ${segName(g)} the model reaches fewer (${pc(g.model)}) because few of them wait long, so that pool reaches fewer long waiters than the national pool would.`).join(" ")} Other state and species pairs have fewer than ${P.min_eligible} eligible pets in the data and are not offered, so a sponsor cannot aim at one rescuer it knows.</p>`;
+  if (!S.pro) return `<div class="prose"><h1>Sponsor Pro</h1>
+    <p>A business that funds match money, such as a vet chain or a pet-food brand, can pay for two extras. Its own match pool goes to pets in one state and species it chooses, ranked by the waiting-time model, and it gets a report of where each ringgit went: which pet, which vet item, which clinic payment. The free sponsor pool stays national. PetFinder.my keeps a fee on the pool. Payment is simulated.</p>
+    <h2>What the model adds in each segment</h2>${evidence}<h2>Start Sponsor Pro</h2></div>
+    <form class="appeal" id="pro">
+      <label>Company name <input name="name" maxlength="60" required placeholder="Your company (fictional)"></label>
+      <label>Segment <select name="seg">${P.segments.map((g, i) => `<option value="${i}">${esc(cap(segName(g)))}</option>`).join("")}</select></label>
+      <label>Match pool per month <select name="pool">${[500, 1000, 2000, 5000].map((x) => `<option value="${x}" ${x === 1000 ? "selected" : ""}>${rm(x)}</option>`).join("")}</select></label>
+      <div class="wide" id="pro-sum"></div>
+      <div class="wide"><button>Start Sponsor Pro (test, no card)</button></div>
+    </form>`;
+  const g = proSeg(), mine = S.ledger.filter((e) => e.pro), pets = new Set(mine.map((e) => e.pet));
+  const used = mine.reduce((t, e) => t + e.amount, 0);
+  const paid = -S.ledger.filter((e) => e.kind === "payout" && pets.has(e.pet) && e.t >= S.pro.t).reduce((t, e) => t + e.amount, 0);
+  const held = S.mine.filter((m) => m.status === "held" && Number(m.Type) === S.pro.type && Number(m.State) === S.pro.state).length;
+  const picks = allAppeals().filter((a) => PICKS.has(a.id));
+  const rows = [...mine].reverse().map((e) => `<tr><td class="small muted">${new Date(e.t).toLocaleString("en-MY", { dateStyle: "medium", timeStyle: "short" })}</td><td>${esc(e.name || "")}${e.item ? ` · ${esc(e.item)}` : ""}</td><td class="num">${rm(e.amount)}</td></tr>`).join("");
+  return `<h1>Sponsor Pro: ${esc(S.pro.name)}</h1>
+  <p class="muted">Funds ${segName(g)} with ${rm(S.pro.pool0)} a month; PetFinder.my keeps ${rm(S.pro.fee)}. Started ${new Date(S.pro.t).toLocaleDateString("en-MY", { dateStyle: "medium" })}. Payment simulated.</p>
+  <div class="kpis"><div class="kpi">Match pool left<b>${rm(S.pro.pool)}</b></div><div class="kpi">Gifts doubled<b>${rm(used)}</b></div><div class="kpi">Paid to clinics for these pets<b>${rm(paid)}</b></div>
+  <div class="kpi">Fee to PetFinder.my<b>${rm(S.pro.fee)}</b></div><div class="kpi">Pets doubled now<b>${PICKS.size}</b></div><div class="kpi">Appeals here held as possible copies<b>${held}</b></div></div>
+  <h2>Pets your pool doubles now</h2>
+  <p class="small muted">The waiting-time model ranks the open appeals with a photo among ${segName(g)}; the top ${pc(B.share_of_appeals)}, at least one and at most ${B.cap_per_rescuer} per rescuer, are doubled from your pool first. This demo has only a few appeals per segment. In the notebook this segment has ${g.eligible.toLocaleString("en-MY")} eligible pets, and the model's picks reached pets who really waited ${pc(g.model)} of the time, against ${pc(g.random)} for random picks among them.</p>
+  <div class="grid">${picks.map(card).join("") || '<p class="muted empty">No open appeal with a photo in this segment right now; the pool waits.</p>'}</div>
+  <h2>Report: gifts your pool doubled</h2>
+  <table><thead><tr><th>When</th><th>Pet · item</th><th class="num">Doubled</th></tr></thead><tbody>${rows || '<tr><td colspan="3">None yet. Give to one of the pets above to see it here.</td></tr>'}</tbody></table>
+  <p><button class="ghost" id="pro-end">End Sponsor Pro</button></p>`;
+}
+
+function bindSponsor() {
+  const f = $("#pro"), P = core.policy.premium;
+  if (f) {
+    const upd = () => { const pool = Number(f.pool.value), fee = Math.round(pool * P.fee_pct); $("#pro-sum").innerHTML = `<p class="small">Charged each month: <b>${rm(pool + fee)}</b>. ${rm(pool)} doubles gifts to pets; ${rm(fee)} (${pc(P.fee_pct)}, an assumed fee) goes to PetFinder.my.</p>`; };
+    f.oninput = upd; upd();
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const g = P.segments[Number(f.seg.value)], pool = Number(f.pool.value), fee = Math.round(pool * P.fee_pct);
+      const name = f.name.value.trim().slice(0, 60) || "Your company (fictional)";
+      S.pro = { name, type: g.type, state: g.state, pool0: pool, pool, fee, t: Date.now() };
+      log({ kind: "premium", name, amount: fee, note: `Sponsor Pro for ${segName(g)}: ${rm(pool)} match pool, ${rm(fee)} fee to PetFinder.my (simulated)` });
+      save(); route();
+    };
+  }
+  const end = $("#pro-end");
+  if (end) end.onclick = () => {
+    if (!confirm("End Sponsor Pro? The unused pool is returned (simulated).")) return;
+    log({ kind: "premium", name: S.pro.name, amount: 0, note: `Sponsor Pro ended; ${rm(S.pro.pool)} unused pool returned (simulated)` });
+    S.pro = null; save(); route();
+  };
 }
 
 // ---------- router ----------
@@ -483,10 +567,12 @@ async function route() {
   const v = $("#view");
   try {
     if (!core) await loadCore();
+    PICKS = proPicks();
     if (page === "appeal") { v.innerHTML = viewAppeal(decodeURIComponent(id || "")); bindAppeal(decodeURIComponent(id || "")); }
     else if (page === "new") { v.innerHTML = viewNew(); bindNew(); }
     else if (page === "ledger") { v.innerHTML = viewLedger(); $("#reset").onclick = () => { if (confirm("Reset all demo gifts and appeals in this browser?")) { S = freshState(); seedEarlierGifts(); S.seeded = true; save(); route(); } }; }
     else if (page === "about") v.innerHTML = viewAbout();
+    else if (page === "sponsor") { v.innerHTML = viewSponsor(); bindSponsor(); }
     else { v.innerHTML = viewAppeals(); bindAppeals(); }
   } catch (e) {
     console.error(e);

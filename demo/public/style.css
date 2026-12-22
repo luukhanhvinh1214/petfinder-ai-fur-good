@@ -33,6 +33,7 @@ h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 20px; margin: 24px 0 8p
 .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
 .tag.badge { background: var(--badge-bg); color: var(--badge); }
 .tag.held { background: var(--warn-bg); color: var(--warn); }
+.tag.pro { background: #fdf0e1; color: #8a4b0f; }
 .tag.yours { background: #e6eef7; color: #2c5282; }
 .tag.done { background: var(--ok-bg); color: var(--ok); }
 .bar { height: 8px; background: #e6e9e7; border-radius: 4px; overflow: hidden; }

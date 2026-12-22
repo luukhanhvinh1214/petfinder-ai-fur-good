@@ -2,6 +2,8 @@
 
 **CareLedger** is a digital vet-care fundraising system built for the [PetFinder.my – AI Fur Good](https://www.kaggle.com/competitions/petfinder-ai-fur-good) Kaggle Hackathon.
 
+[Live demo](https://careledger.careledger-demo.workers.dev) · [Public notebook](https://www.kaggle.com/code/khnhvinhlu/careledger-analysis-behind-the-demo)
+
 ## Overview
 
 CareLedger turns pet adoption listings into priced, itemised vet-care appeals (such as vaccines, deworming, and spay/neuter), settled against clinic invoices. All ML models run directly in the visitor's browser for near-zero hosting and inference cost:
@@ -48,3 +50,7 @@ npm run dev
 
 - Competition starter data (*PetFinder.my Adoption Prediction*) is **not** included in this repository.
 - Payments, sponsor match pools, and clinic payouts in the demo are simulated for demonstration purposes; no card data is collected.
+
+## License
+
+Code is under the [MIT License](LICENSE); documentation is under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Third-party components keep their own licenses, listed in [demo/README.md](demo/README.md#third-party-components).

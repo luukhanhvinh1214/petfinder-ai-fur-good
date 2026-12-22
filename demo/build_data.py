@@ -164,7 +164,7 @@ spec = json.loads(spec_bytes)
 
 def features(d):
     X = pd.DataFrame({"log_Age": np.log1p(d.Age), "log_Quantity": np.log1p(d.Quantity), "log_Fee": np.log1p(d.Fee),
-                      "VideoAmt": d.VideoAmt, "PhotoAmt": d.PhotoAmt, "has_name": d.Name.notna().astype(int),
+                      "VideoAmt": d.VideoAmt, "PhotoAmt": d.PhotoAmt, "no_photo": (d.PhotoAmt == 0).astype(int), "has_name": d.Name.notna().astype(int),
                       "log_desc_words": np.log1p(d.Description.fillna("").map(norm).str.split().str.len())})
     for c in spec["categorical"]:
         X[c] = d[c].values
@@ -193,17 +193,28 @@ def photo_rows(d, EM):
 
 p16, p8 = score(tr, photo_rows(tr, E16)), score(tr, photo_rows(tr, E8))
 need = ((tr.Vaccinated == 2) | (tr.Dewormed == 2) | ((tr.Sterilized == 2) & (tr.Age >= 4)) | (tr.Health > 1)).values
-share = 0.10 / need.mean()  # badges = 10% of listings, all given to pets with an appeal
-tau = float(np.quantile(p8[need], 1 - share))
+elig = need & (tr.PhotoAmt > 0).values  # a badge needs an appeal and a photo (notebook 03 section 6, shipped rule)
+share = 0.10 / elig.mean()  # badges = 10% of listings, all given to eligible pets
+tau = float(np.quantile(p8[elig], 1 - share))
 from sklearn.metrics import roc_auc_score
 print(f"long-stay P, shipped vs notebook photo vectors: mean |diff| {np.abs(p8 - p16).mean():.4f}, max {np.abs(p8 - p16).max():.4f}, "
       f"rank corr {pd.Series(p8).corr(pd.Series(p16), method='spearman'):.4f}, in-sample AUC {roc_auc_score(tr.AdoptionSpeed == 4, p8):.4f} vs {roc_auc_score(tr.AdoptionSpeed == 4, p16):.4f}")
-print(f"badge threshold {tau:.4f}: top {share:.1%} of pets with an appeal")
+print(f"badge threshold {tau:.4f}: top {share:.1%} of pets with an appeal and a photo")
 onnx_bytes = (MOD / "dinov2_small_w8.onnx").read_bytes()
-policy = {"dup": dup_policy, "badge": {"threshold": tau, "cap_per_rescuer": 3, "share_of_listings": 0.10,
+policy = {"dup": dup_policy, "badge": {"threshold": tau, "cap_per_rescuer": 3, "share_of_listings": 0.10, "photo_required": True,
                                       "share_of_appeals": share},
           "fees": {"card_pct": 0.03, "card_fixed": 1.0, "min_gift": 5},
           "sha256": {"ml2_photo.json": sha(spec_bytes), "dinov2_small_w8.onnx": sha(onnx_bytes)}}
+# Sponsor Pro: the segments notebook 03 section 12 lets a paying sponsor target, with its numbers.
+# The 10% fee to PetFinder.my is an assumption, not a measured or sourced price.
+SID = {"Selangor": 41326, "Kuala Lumpur": 41401, "Penang": 41327, "Johor": 41336, "Perak": 41330}
+seg = pd.read_csv(ART / "s5_segment_policy.csv")
+b4 = pd.read_csv(ART / "b4_policy.csv", index_col=0)
+policy["premium"] = {"fee_pct": 0.10, "min_eligible": 300, "national_hit": round(float(b4.hit[b4.index.str.startswith("shipped")].iloc[0]), 3),
+                     "segments": [{"type": 1 if r.segment.startswith("dog") else 2, "state": SID[r.segment.split(", ")[1]],
+                                   "eligible": int(r.eligible_pets), "model": round(r.model, 3), "oldest": round(r.oldest, 3),
+                                   "random": round(r.random, 3), "vs_national": round(r.vs_national_rule, 3), "se_national": round(r.se_national, 3)}
+                                  for r in seg[seg.offered].itertuples()]}
 (MOD / "policy.json").write_text(json.dumps(policy, separators=(",", ":")), encoding="utf-8")
 print("sha256", {k: v[:16] for k, v in policy["sha256"].items()})
 
