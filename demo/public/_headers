@@ -1,0 +1,9 @@
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+# A 24 MB file does not fit Chrome's private-window cache: the fetch fails with ERR_CACHE_WRITE_FAILURE. Serve it uncached.
+/models/*.onnx
+  Cache-Control: no-store

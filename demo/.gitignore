@@ -1,0 +1,5 @@
+# Derived from the competition's starter data: served only by the judging demo, never committed.
+public/data/
+node_modules/
+.wrangler/
+.dev.vars

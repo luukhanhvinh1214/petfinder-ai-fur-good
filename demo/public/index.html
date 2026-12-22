@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareLedger demo: vet-care appeals for rescued pets</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%231d6b5c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div class="sim-banner" role="note">Demo. Payments, the sponsor, clinic invoices and payouts are <b>simulated</b>. No card data is collected. Pets come from the PetFinder.my starter dataset.</div>
+<header>
+  <a class="brand" href="#/appeals">CareLedger</a>
+  <nav>
+    <a href="#/appeals" data-nav="appeals">Appeals</a>
+    <a href="#/new" data-nav="new">New appeal</a>
+    <a href="#/ledger" data-nav="ledger">Ledger</a>
+    <a href="#/about" data-nav="about">How it works</a>
+  </nav>
+</header>
+<main id="view" aria-live="polite"><p class="muted">Loading…</p></main>
+<dialog id="checkout"></dialog>
+<footer id="footer">
+  <span>Models run on this device. Fingerprints (sha256, first 16): <span id="fp">checking…</span></span>
+  <span><a href="#/about">Validation numbers</a> · Code MIT · Docs CC BY 4.0</span>
+</footer>
+</body>
+</html>

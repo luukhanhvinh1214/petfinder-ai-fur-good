@@ -1,0 +1,11 @@
+{
+  "name": "careledger-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "migrate": "wrangler d1 migrations apply careledger --local",
+    "botsim": "node worker/botsim.mjs"
+  },
+  "devDependencies": { "wrangler": "^4" }
+}

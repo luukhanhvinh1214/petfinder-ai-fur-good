@@ -1,0 +1,18 @@
+name = "careledger"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+
+# Static files are served by Cloudflare without invoking the Worker; only /api/* runs code.
+[assets]
+directory = "./public"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "careledger"
+database_id = "31213315-0333-4bde-8e02-6881fe84f7d1"
+migrations_dir = "migrations"
+
+[vars]
+# Public site key of the Turnstile widget for the workers.dev hostname. Local dev overrides it with the test key in .dev.vars.
+TURNSTILE_SITEKEY = "0x4AAAAAAG6XjdAOK2mByRZq"

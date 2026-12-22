@@ -1,0 +1,44 @@
+# Environment variables & secrets
+.env
+.env.*
+*.env
+.dev.vars
+*.pem
+*.key
+*.secret
+secrets/
+kaggle.json
+.mcp.json
+
+# Competition data & generated artifacts
+data/
+artifacts/
+demo/public/data/
+
+# Internal docs, agent configs, research & local tools
+.claude/
+.playwright-mcp/
+CLAUDE.md
+STRATEGY.md
+SUMMARY.md
+research/
+tools/
+
+# Python & Jupyter
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+
+# Node & Cloudflare Wrangler
+node_modules/
+.wrangler/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
